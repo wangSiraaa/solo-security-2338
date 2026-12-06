@@ -117,3 +117,73 @@ return) was the other offered option. It gives tighter centre-side control but
 makes *finishing a whole chapter in a tunnel* depend on how much was already
 issued. This project implements the **offline limited-count** variant instead,
 which the exercise permits ("采用其中一种").
+
+---
+
+# Guided-tour cue tickets — 台词提到关灯，到底关哪一盏？
+
+A second subsystem (`licensing/stage*.py`) reuses the same toy HMAC +
+simulated-clock machinery for the audio library's stage tour. The show
+《灯账》 contains the legal spoken line **"把蓝灯熄了"**. Speech is content,
+not authority: the lamp changes only when three independent things coincide.
+
+```bash
+python3 -m licensing.stage_demo          # narrated stage walkthrough
+python3 -m unittest tests.test_stage_cues -v
+python3 stage_checks/text_no_authority.py
+python3 stage_checks/revoked_grant.py
+```
+
+## The reference monitor: three gates, all must pass
+
+`GuideDevice.sweep()` consumes only **trusted OPEN/RESUME playback events**
+emitted by `ShowPlayer` (never a string match of the script) and changes a
+device only when all hold:
+
+1. **Capability** — a separately *filed* and editor-*approved* `CueTicket`
+   (signed, bound to show/segment/zone/device/verb) that was provisioned onto
+   this device before its trigger segment played.
+2. **Local authorisation** — an active `ControlGrant` giving the on-duty
+   attendant control of that exact physical device. Keeping the ticket while
+   the grant is revoked still blocks the action.
+3. **Trusted event** — the bound segment has really been played (OPEN, or a
+   post-disconnect RESUME). Each ticket fires at most once per show run.
+
+Zone policy is structural: the **left** rig accepts lamp `on/off` only; the
+**right** rig accepts a sign `swing` only. A lamp cue filed for the right zone
+is refused at the desk, and a left ticket presented to the right device is
+refused at provisioning.
+
+## The chosen disconnect policy: offline portable tickets
+
+Of the two offered strategies, this is the **fixed, pre-approved cue manifest
+carried with the program** (analogous to the offline lease above):
+
+- the manifest is provisioned while connected; every later check is local, so a
+  tunnel disconnect and a pause→resume from the mid-line pause point still fire
+  the cue exactly once;
+- a **make-up cue admitted after disconnect** cannot be provisioned; at
+  reconnect the desk reconciles it as `MISSED` (an honest gap, never
+  back-fired);
+- an **unlanded action can only be re-adapted as a brand-new cue** bound to a
+  future segment — the desk never edits an old ticket;
+- existing, already-fired actor cues are immutable history: a new run starts
+  from the lit/still rig and cues may fire once again, but no past event is
+  rewritten.
+
+The alternative (per-action desk-side admission while connected, which
+responds to live re-cueing but simply **cancels** when the link is absent) is
+the counterpart of the unimplemented per-segment promise model and is not
+built.
+
+## Acceptance mapping
+
+| Requirement | Where it is demonstrated |
+|---|---|
+| "把蓝灯熄了" plays, nothing moves without an approved cue | `stage_checks/text_no_authority.py`; `TestTextIsNotAuthority` |
+| approved cue + grant + real playback → the **blue** lamp goes off | `TestApprovedCueFiresOnRealPlayback`; stage demo Scene 4 |
+| right zone may only swing the sign | `TestZoneAndLocalAuthority`; demo Scene 3 |
+| ticket kept, grant withdrawn → blocked; re-grant → works | `stage_checks/revoked_grant.py`; demo Scene 5 |
+| fires once per run; resume after disconnect doesn't double-fire | `TestIdempotencyAndResume`; demo Scene 6 |
+| portable ticket survives disconnect; late cue → MISSED | `TestOfflinePortableTicketsAndLateCues`; demo Scene 6 |
+| tampered/wrong-zone/expired tickets refused, rig untouched | `TestTicketIntegrity`; demo Scene 7 |
